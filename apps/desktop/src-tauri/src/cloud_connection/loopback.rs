@@ -132,7 +132,7 @@ impl LoopbackListener {
     }
 
     /// Waits for the redirect carrying `state` and returns its code with the browser's pending
-    /// answer. `result_page` is the Cloud result page on the sign-in's own origin.
+    /// answer. `result_page` is the Cloud result page under the sign-in's own base address.
     pub(crate) async fn wait(
         self,
         state: String,

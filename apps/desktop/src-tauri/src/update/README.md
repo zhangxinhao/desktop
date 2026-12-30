@@ -35,8 +35,9 @@ Desktop application self-update orchestration around Tauri's signed updater plug
 - The ticket resource sits beside the manifest resource of the first configured updater endpoint:
   its query is dropped and its last path segment, which must be `latest`, becomes `tickets`; a
   report goes to `<tickets>/<ticket>/report`. The client names no path of its own, so tickets
-  always go to the server and path the manifest came from; the Cloud serves these routes only at
-  the root of its domain, and the download address comes from the manifest. An endpoint whose path
+  always go to the server and path the manifest came from, so the endpoint may sit under the
+  server's context root (`<base>/api/v1/updates/latest?…` takes tickets at
+  `<base>/api/v1/updates/tickets`), and the download address comes from the manifest. An endpoint whose path
   does not end in `/latest` fails the ticket step and so the check.
   An internal build is packaged with exactly one endpoint. Ticket and report requests are routed by
   the same proxy policy as the manifest request.
