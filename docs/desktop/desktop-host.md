@@ -166,8 +166,8 @@ no installation id, and the public manifest has no ticket field, so they request
   download, never when it reuses a cached package. The ticket resource sits beside the manifest
   resource: the first configured endpoint without its query, with its last path segment `latest`
   replaced by `tickets` (so `https://ora.example.com/api/v2/desktop-updates/latest?…` asks
-  `…/desktop-updates/tickets`). Desktop never builds the path itself; the Cloud serves these routes only
-  at the root of its domain. An endpoint whose path does not end in `/latest` fails the ticket step,
+  `…/desktop-updates/tickets`). Desktop never builds the path itself, so the endpoint may sit under the
+  server's context root (`<base>/api/v1/updates/latest?…` asks `<base>/api/v1/updates/tickets`). An endpoint whose path does not end in `/latest` fails the ticket step,
   and with it the check. Desktop posts the
   installation id, version and target. A manual check goes through the same admission. Ticket and
   report requests use the same proxy policy as the manifest request.
@@ -230,10 +230,17 @@ server, the account's display name and the state, through five commands (`cloudC
 `setServer` / `startLogin` / `cancelLogin` / `logout`) and the `cloud-connection-changed` event;
 plugin webviews get neither.
 
-- **Address**: entered in Settings → Cloud connection and normalized to an origin
-  (`https://host[:port]`, lowercase host, default port dropped; a bare host gets `https://`). A path,
-  query or fragment, as in a link pasted from the browser, is dropped; a user name or password is
-  refused; plain http is accepted only for this computer (`127.0.0.0/8`, `::1`, `localhost`). The
+- **Address**: entered in Settings → Cloud connection and normalized to a base address
+  (`https://host[:port][/context/root]`, lowercase host, default port dropped, trailing `/` removed,
+  path case kept; a bare host gets `https://`). The path is the context root the server is deployed
+  under, so one host can serve several deployments (`/ora-alpha`, `/ora-beta`), each a separate
+  server with its own sign-in. A query, a fragment, a user name or a password is refused; plain http
+  is accepted only for this computer (`127.0.0.0/8`, `::1`, `localhost`). Every route is the base
+  address followed by a fixed path, joined as strings so the context root is never lost. Before a
+  new address is saved, `setServer` calls `GET <base>/api/v1/server` without a token: unless the
+  answer names `ora-server` and a `publicUrl` that normalizes to the same base address, nothing is
+  saved and the call fails with `cloud_server_unreachable` (nothing answered) or
+  `cloud_server_not_recognized` (another system, a page link, or the wrong context root). The
   address is not secret and is stored as `user_config.cloud_server`; clearing it stores an empty
   value rather than deleting the key, so "cleared" stays distinct from "never set". Changing or
   clearing it cancels a sign-in in progress, deletes the old token and asks the old server to revoke
@@ -242,8 +249,9 @@ plugin webviews get neither.
 - **Build-time default address**: a build compiled with `ORA_DEFAULT_CLOUD_SERVER` set uses it, once
   normalized, when the address was never set: at startup it is written into
   `user_config.cloud_server` and from then on is an ordinary saved address, so a later build with a
-  different default never moves an existing installation to another origin. An invalid value, or
-  one that cannot be saved, is ignored and logged. It never signs in by itself. The source never
+  different default never moves an existing installation to another server. An invalid value, or
+  one that cannot be saved, is ignored and logged; it is not checked against the server, since
+  startup never waits on the network. It never signs in by itself. The source never
   names a deployment and public CI sets nothing, so public artifacts and Releases carry no address;
   only an internal release build sets the variable.
 - **Sign-in** (RFC 8252): the host listens on `/callback` at a system-chosen port on `127.0.0.1`,
@@ -261,20 +269,22 @@ plugin webviews get neither.
   `?result=cancelled`; any other `error`, or no code, ends it as denied and redirects to
   `?result=failed`. The result URL carries nothing but `result`. A request with the wrong path or
   `state` gets 404 and does not end the transaction. The host exchanges the code, the verifier and the same redirect URI at
-  `POST /auth/desktop/token`. A transaction times out after five minutes, can be cancelled and is the
+  `POST <base>/api/v1/desktop/tokens` (answered with 201). A transaction times out after five minutes, can be cancelled and is the
   only one at a time; success, failure, cancellation, timeout and exit all close the listener.
 - **Token**: kept only in host memory and the operating system's secure store, never in SQLite, the
-  webview, logs or URLs. An entry belongs to the operating-system user and one server origin. On Linux
-  it is a Secret Service item (service `space.ora.desktop.cloud`, account the origin); on Windows it is
-  a generic Credential Manager credential named `<origin>.space.ora.desktop.cloud`, written with
+  webview, logs or URLs. An entry belongs to the operating-system user and one server base address,
+  context root included, so two deployments on one host never overwrite each other's sign-in. On
+  Linux it is a Secret Service item (service `space.ora.desktop.cloud`, account the base address); on
+  Windows it is a generic Credential Manager credential named `<base>.space.ora.desktop.cloud`,
+  written with
   `CRED_PERSIST_LOCAL_MACHINE` so it stays on this computer and does not roam with a roaming profile.
-  The entry is keyed only by the operating-system user and origin, so a debug build (`task run:desktop`
+  The entry is keyed only by the operating-system user and base address, so a debug build (`task run:desktop`
   sets its own `ORA_DATA_DIR`, hence its own local settings) and the packaged app share it: signing in
-  or out of the same origin in a debug build overwrites or deletes the packaged app's entry. The
+  or out of the same server in a debug build overwrites or deletes the packaged app's entry. The
   single-instance plugin, keyed by the app identifier, keeps the two from running at once. When the secure store is unusable the state is `storageUnavailable` with
   the reason and Cloud features are off; there is no plain-text fallback, and a token the store
   refused right after the exchange is revoked on the server (best effort).
-- **Requests and expiry**: requests with the token go only to the saved origin and follow no
+- **Requests and expiry**: requests with the token go only under the saved base address and follow no
   redirects; certificates are checked with the platform verifier, and the proxy comes from the
   environment (`NO_PROXY` and loopback connect directly, and reqwest's own proxy lookup is off), not
   from the proxy setting that applies to marketplace sources. Only `401` ends the session: the state
@@ -283,7 +293,7 @@ plugin webviews get neither.
   token. The
   token is checked with `GET /api/v1/me` at startup and when the main window regains focus (at most
   once a minute).
-- **Shared entry**: the secure-store entry belongs to the OS user and the origin, so another local
+- **Shared entry**: the secure-store entry belongs to the OS user and the base address, so another local
   client of the same server can sign in or out through it while Desktop runs. When the window
   regains focus while signed out or `needsSignIn`, Desktop re-reads the entry (at most once a minute)
   and adopts a token it finds, then checks it. Before deleting a rejected token, and before writing a
@@ -299,7 +309,7 @@ plugin webviews get neither.
   no instance running it is a normal start. The Cloud result page links to `ora://open` after a
   successful sign-in.
 - **Sidebar account**: signed in, the sidebar's account chip shows the Ora display name and the
-  server host (or "Cloud unreachable"), and opens Settings → Cloud connection. Not signed in, it
+  server host with its context root, e.g. `host/ora-alpha` (or "Cloud unreachable"), and opens Settings → Cloud connection. Not signed in, it
   shows the Git name with "Not signed in to Ora" and a compact **Sign in** button beside it: with an
   address saved the button starts the sign-in in the browser, without one it opens Settings → Cloud
   connection. An expired sign-in reads "Ora sign-in expired" with **Sign in again**, a failed one
@@ -307,7 +317,7 @@ plugin webviews get neither.
   offers **Cancel**. When the secure store is unavailable the chip says the sign-in cannot be kept
   and offers no button. The Cloud connection panel also shows the Git identity, labelled as the
   identity commits are authored with. Avatars are the first character of the name.
-- **Sign-out**: the local token is deleted first, then `POST /auth/desktop/logout` is called; when the
+- **Sign-out**: the local token is deleted first, then `DELETE <base>/api/v1/desktop/tokens/current` is called; when the
   server is unreachable the device is still signed out, and the panel says the server did not confirm
   the revocation. When the secure store refuses the delete, the server is still asked to revoke and the
   state is `storageUnavailable` instead of signed out.
