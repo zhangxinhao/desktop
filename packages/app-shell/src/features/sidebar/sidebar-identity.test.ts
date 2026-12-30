@@ -7,9 +7,27 @@ const git = { name: "Ada Git", email: "ada@example.com" };
 const alice = { id: "u-alice", displayName: "Alice" };
 const t = ((key: string) => key) as unknown as TFunction;
 
-function configured(session: CloudSession): CloudConnection {
-  return { kind: "configured", server: "https://ora.example.com", session };
+function configured(
+  session: CloudSession,
+  server = "https://ora.example.com",
+): CloudConnection {
+  return { kind: "configured", server, session };
 }
+
+it("names the deployment by host and context root", () => {
+  const signedIn: CloudSession = { kind: "signedIn", account: alice };
+  expect(
+    [
+      configured(signedIn, "https://ora.example.com/ora-alpha"),
+      configured(signedIn, "https://ora.example.com:8443/teams/ora-beta"),
+      configured(signedIn, "not a url"),
+    ].map((connection) => sidebarIdentity(git, connection, t).detail),
+  ).toEqual([
+    "ora.example.com/ora-alpha",
+    "ora.example.com:8443/teams/ora-beta",
+    "not a url",
+  ]);
+});
 
 it("shows the Ora account and its server once signed in, with nothing to do", () => {
   expect(

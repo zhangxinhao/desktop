@@ -95,7 +95,7 @@ function ServerEditor({
         <Input
           id="cloud-server"
           value={draft}
-          placeholder="https://cloud.example.com"
+          placeholder="https://cloud.example.com/ora-alpha"
           onChange={(event) => setDraft(event.target.value)}
         />
         <Button

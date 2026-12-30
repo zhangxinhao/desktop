@@ -2,7 +2,11 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
-import type { CloudConnection, ContractsClient } from "@ora/contracts";
+import {
+  type CloudConnection,
+  type ContractsClient,
+  RemoteContractError,
+} from "@ora/contracts";
 import { AppI18nProvider } from "../../i18n/i18n";
 import { appI18n } from "../../i18n/i18n-instance";
 import { ContractsClientContext } from "../../contracts-client-context";
@@ -21,12 +25,27 @@ const alice = { id: "u-alice", displayName: "Alice" };
 
 /** A host whose Cloud connection the test sets and inspects; it mirrors the host's transitions. */
 function createHost(initial: CloudConnection) {
-  const host = { connection: initial, servers: [] as Array<string | null> };
+  const host = {
+    connection: initial,
+    servers: [] as Array<string | null>,
+    /** When set, the host refuses the next addresses as the server check would. */
+    refusal: null as "cloud_server_not_recognized" | null,
+  };
   const handlers: TestHandlers = {
     getCloudConnection: async () => host.connection,
     getGitIdentity: async () => ({ name: "Ada", email: "ada@example.com" }),
     setCloudServer: async ({ server }) => {
       host.servers.push(server);
+      if (host.refusal !== null) {
+        throw new RemoteContractError(
+          {
+            code: host.refusal,
+            requestId: "00000000-0000-4000-8000-000000000001",
+            params: {},
+          },
+          {},
+        );
+      }
       // A token held for the previous server is revoked there; this host cannot reach it.
       const previous = host.connection;
       const held =
@@ -148,6 +167,35 @@ it("saves a server and starts the browser sign-in, then shows the host's result"
   expect(
     screen.getByRole("button", { name: /退出登录|Sign out/ }),
   ).toBeEnabled();
+});
+
+it("keeps the context root and explains an address the server did not confirm", async () => {
+  const { host, client } = createHost({ kind: "notConfigured" });
+  host.refusal = "cloud_server_not_recognized";
+  const user = userEvent.setup();
+  await renderPanel(client, createStubPlatform());
+
+  const input = screen.getByLabelText(/服务器地址|Server address/);
+  await user.type(input, "https://cloud.example/ora-alpha/chat");
+  await user.click(screen.getByRole("button", { name: /^(保存|Save)$/ }));
+  expect(
+    await screen.findByText(
+      /这个地址不是 OraServer|This address is not an OraServer/,
+    ),
+  ).toBeInTheDocument();
+
+  host.refusal = null;
+  await user.clear(input);
+  await user.type(input, "https://cloud.example/ora-alpha");
+  await user.click(screen.getByRole("button", { name: /^(保存|Save)$/ }));
+  await screen.findByRole("button", { name: /^(登录|Sign in)$/ });
+  expect(host.servers).toEqual([
+    "https://cloud.example/ora-alpha/chat",
+    "https://cloud.example/ora-alpha",
+  ]);
+  expect(screen.getByLabelText(/服务器地址|Server address/)).toHaveValue(
+    "https://cloud.example/ora-alpha",
+  );
 });
 
 it("explains a revoked sign-in and an unconfirmed sign-out", async () => {

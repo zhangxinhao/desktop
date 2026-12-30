@@ -24,10 +24,14 @@ export interface SidebarIdentity {
   action: SidebarAccountAction | null;
 }
 
-/** The host part of an origin, e.g. `ora.example.com`; the origin itself if it does not parse. */
-function hostOf(server: string): string {
+/**
+ * The host and context root of a server base address, e.g. `ora.example.com/ora-alpha`, so two
+ * deployments on one host can be told apart; the address itself if it does not parse.
+ */
+function serverLabel(server: string): string {
   try {
-    return new URL(server).host;
+    const url = new URL(server);
+    return url.host + url.pathname.replace(/\/+$/, "");
   } catch {
     return server;
   }
@@ -76,7 +80,7 @@ export function sidebarIdentity(
     case "signedIn":
       return {
         name: session.account.displayName,
-        detail: hostOf(connection.server),
+        detail: serverLabel(connection.server),
         warning: false,
         cloud: true,
         action: null,

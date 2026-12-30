@@ -15,6 +15,10 @@ export const commonTranslations = {
       "要安装的版本已被更新的版本替换，请查看新版本后再安装。",
     "errors.desktop_update_no_pending_update":
       "确认的版本已不能安装，请查看当前的更新状态。",
+    "errors.cloud_server_unreachable":
+      "连不上这个地址，请检查地址和网络后重试。",
+    "errors.cloud_server_not_recognized":
+      "这个地址不是 OraServer，请填 OraServer 首页上写的地址。",
     "errors.diagnostic_export_destination_protected":
       "无法保存到 Ora 内部目录，请换一个保存位置重试。",
     "errors.diagnostic_export_destination_busy":
@@ -83,6 +87,10 @@ export const commonTranslations = {
       "A newer release replaced the one you confirmed. Review it before installing.",
     "errors.desktop_update_no_pending_update":
       "The release you confirmed can no longer be installed. Check the current update status.",
+    "errors.cloud_server_unreachable":
+      "Nothing answered at this address. Check the address and the network, then try again.",
+    "errors.cloud_server_not_recognized":
+      "This address is not an OraServer. Enter the address shown on the OraServer home page.",
     "errors.diagnostic_export_destination_protected":
       "Cannot save inside Ora's internal directories. Choose a different folder and try again.",
     "errors.diagnostic_export_destination_busy":

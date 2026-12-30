@@ -60,7 +60,7 @@ export const settingsTranslations = {
     "settings.cloud.loadError": "无法读取 Cloud 连接。",
     "settings.cloud.server": "服务器地址",
     "settings.cloud.serverHint":
-      "填 https 地址，例如 https://cloud.example.com，也可以直接粘贴浏览器里的链接，只保留站点地址；只有本机地址可以用 http。更换或清空地址会退出当前服务器。",
+      "填 OraServer 首页上写的地址，例如 https://cloud.example.com/ora-alpha，路径是这套部署的上下文根，要原样填写；只有本机地址可以用 http。保存时会向服务器核对地址。更换或清空地址会退出当前服务器。",
     "settings.cloud.gitIdentity": "Git 提交身份",
     "settings.cloud.gitIdentityHint":
       "提交的作者取自 git config --global，与 Ora 账号无关。",
@@ -290,7 +290,7 @@ export const settingsTranslations = {
     "settings.cloud.loadError": "Could not read the Cloud connection.",
     "settings.cloud.server": "Server address",
     "settings.cloud.serverHint":
-      "Use an https address such as https://cloud.example.com, or paste a link from the browser and only the site address is kept; plain http works only for this computer. Changing or clearing the address signs out of the current server.",
+      "Enter the address shown on the OraServer home page, such as https://cloud.example.com/ora-alpha; the path is the deployment's context root and must be kept as it is. Plain http works only for this computer. Saving checks the address with the server. Changing or clearing the address signs out of the current server.",
     "settings.cloud.gitIdentity": "Git commit identity",
     "settings.cloud.gitIdentityHint":
       "Commits are authored with git config --global, independent of the Ora account.",
