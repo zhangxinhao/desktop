@@ -66,7 +66,9 @@ export type LogoutCloudResponse = {
  * Replaces the saved server address; `null` forgets it.
  *
  * Changing or forgetting the server cancels a sign-in in progress and signs out of the previous
- * server first. An address that is not a usable origin is rejected as an invalid request.
+ * server first. An address that is not a usable base address is rejected as an invalid request;
+ * one where `GET /api/v1/server` does not confirm the Cloud server at exactly that address fails
+ * with `cloud_server_unreachable` or `cloud_server_not_recognized` and is not saved.
  */
 export type SetCloudServerRequest = { server: string | null };
 

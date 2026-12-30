@@ -540,6 +540,12 @@ export const publicErrorSchema = z.union([z.object({
         "code": z.literal("desktop_update_no_pending_update"),
         "params": emptyErrorParamsSchema
     }), z.object({
+        "code": z.literal("cloud_server_unreachable"),
+        "params": emptyErrorParamsSchema
+    }), z.object({
+        "code": z.literal("cloud_server_not_recognized"),
+        "params": emptyErrorParamsSchema
+    }), z.object({
         "code": z.literal("diagnostic_export_destination_protected"),
         "params": emptyErrorParamsSchema
     }), z.object({
@@ -1076,6 +1082,12 @@ export const contractErrorSchema = z.object({
         "params": emptyErrorParamsSchema
     }), z.object({
         "code": z.literal("desktop_update_no_pending_update"),
+        "params": emptyErrorParamsSchema
+    }), z.object({
+        "code": z.literal("cloud_server_unreachable"),
+        "params": emptyErrorParamsSchema
+    }), z.object({
+        "code": z.literal("cloud_server_not_recognized"),
         "params": emptyErrorParamsSchema
     }), z.object({
         "code": z.literal("diagnostic_export_destination_protected"),

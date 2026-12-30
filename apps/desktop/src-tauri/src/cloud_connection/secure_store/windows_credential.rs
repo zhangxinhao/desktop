@@ -6,8 +6,8 @@
 //! would be used from a computer that never signed in. The entry is therefore a generic
 //! credential with `CRED_PERSIST_LOCAL_MACHINE`, visible only to this user on this computer.
 //!
-//! The target name stays `<origin>.<service>` (what `keyring` used) and the blob stays the value
-//! encoded as UTF-16LE, so Credential Manager shows the same item and a value written by an
+//! The target name stays `<base address>.<service>` (what `keyring` used) and the blob stays the
+//! value encoded as UTF-16LE, so Credential Manager shows the same item and a value written by an
 //! earlier build reads back.
 
 use std::ptr;
@@ -21,8 +21,8 @@ use windows_sys::Win32::Security::Credentials::{
 use super::StoreError;
 
 /// The credential's target name, which Windows uses as its only key.
-fn target_name(service: &str, origin: &str) -> Vec<u16> {
-    wide(&format!("{origin}.{service}"))
+fn target_name(service: &str, address: &str) -> Vec<u16> {
+    wide(&format!("{address}.{service}"))
 }
 
 /// A NUL-terminated UTF-16 string.
@@ -41,8 +41,8 @@ fn last_error(operation: &str) -> StoreError {
 }
 
 /// Reads the stored value, or `None` when there is no credential.
-pub(super) fn read(service: &str, origin: &str) -> Result<Option<String>, StoreError> {
-    let target = target_name(service, origin);
+pub(super) fn read(service: &str, address: &str) -> Result<Option<String>, StoreError> {
+    let target = target_name(service, address);
     let mut credential: *mut CREDENTIALW = ptr::null_mut();
     // SAFETY: `target` is NUL-terminated and outlives the call; on success Windows allocates the
     // credential and stores its address in `credential`, which is freed below with CredFree.
@@ -70,9 +70,9 @@ pub(super) fn read(service: &str, origin: &str) -> Result<Option<String>, StoreE
 }
 
 /// Replaces the stored value.
-pub(super) fn write(service: &str, origin: &str, value: &str) -> Result<(), StoreError> {
-    let mut target = target_name(service, origin);
-    let mut user = wide(origin);
+pub(super) fn write(service: &str, address: &str, value: &str) -> Result<(), StoreError> {
+    let mut target = target_name(service, address);
+    let mut user = wide(address);
     let mut blob = encode(value);
     if blob.len() > CRED_MAX_CREDENTIAL_BLOB_SIZE as usize {
         return Err(StoreError(
@@ -97,8 +97,8 @@ pub(super) fn write(service: &str, origin: &str, value: &str) -> Result<(), Stor
 }
 
 /// Removes the credential; removing nothing is not an error.
-pub(super) fn delete(service: &str, origin: &str) -> Result<(), StoreError> {
-    let target = target_name(service, origin);
+pub(super) fn delete(service: &str, address: &str) -> Result<(), StoreError> {
+    let target = target_name(service, address);
     // SAFETY: `target` is NUL-terminated and outlives the call.
     if unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) } == 0 {
         // SAFETY: as in `last_error`.

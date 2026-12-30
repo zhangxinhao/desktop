@@ -467,6 +467,10 @@ pub enum PublicError {
     OpenLocationFailed(OpenLocationFailedParams),
     DesktopUpdateReleaseReplaced(EmptyErrorParams),
     DesktopUpdateNoPendingUpdate(EmptyErrorParams),
+    /// The Cloud server address could not be checked because nothing answered there.
+    CloudServerUnreachable(EmptyErrorParams),
+    /// The address answered, but not as the Cloud server, or under another base address.
+    CloudServerNotRecognized(EmptyErrorParams),
     DiagnosticExportDestinationProtected(EmptyErrorParams),
     DiagnosticExportDestinationBusy(EmptyErrorParams),
     DiagnosticExportInProgress(EmptyErrorParams),
@@ -662,6 +666,8 @@ impl PublicError {
             Self::OpenLocationFailed(_) => "open_location_failed",
             Self::DesktopUpdateReleaseReplaced(_) => "desktop_update_release_replaced",
             Self::DesktopUpdateNoPendingUpdate(_) => "desktop_update_no_pending_update",
+            Self::CloudServerUnreachable(_) => "cloud_server_unreachable",
+            Self::CloudServerNotRecognized(_) => "cloud_server_not_recognized",
             Self::DiagnosticExportDestinationProtected(_) => {
                 "diagnostic_export_destination_protected"
             }
@@ -992,6 +998,8 @@ mod tests {
             }),
             PublicError::DesktopUpdateReleaseReplaced(empty),
             PublicError::DesktopUpdateNoPendingUpdate(empty),
+            PublicError::CloudServerUnreachable(empty),
+            PublicError::CloudServerNotRecognized(empty),
             PublicError::DiagnosticExportDestinationProtected(empty),
             PublicError::DiagnosticExportDestinationBusy(empty),
             PublicError::DiagnosticExportInProgress(empty),
@@ -1256,6 +1264,8 @@ mod tests {
                 | PublicError::OpenLocationFailed(_)
                 | PublicError::DesktopUpdateReleaseReplaced(_)
                 | PublicError::DesktopUpdateNoPendingUpdate(_)
+                | PublicError::CloudServerUnreachable(_)
+                | PublicError::CloudServerNotRecognized(_)
                 | PublicError::DiagnosticExportDestinationProtected(_)
                 | PublicError::DiagnosticExportDestinationBusy(_)
                 | PublicError::DiagnosticExportInProgress(_)
@@ -1354,7 +1364,7 @@ mod tests {
     #[test]
     fn public_error_codes_match_serde_tags_for_every_variant() {
         let samples = public_error_samples();
-        assert_eq!(samples.len(), 178);
+        assert_eq!(samples.len(), 180);
 
         for error in samples {
             let serialized = serde_json::to_value(&error).unwrap();

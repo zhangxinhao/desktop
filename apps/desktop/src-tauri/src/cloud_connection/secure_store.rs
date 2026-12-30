@@ -7,8 +7,9 @@ use thiserror::Error;
 use super::secret::SessionToken;
 use super::server::CloudServer;
 
-/// Service name of every Cloud token entry; the entry's account is the server origin, so a token
-/// can only be read back for the server that issued it.
+/// Service name of every Cloud token entry; the entry's account is the server's base address, so a
+/// token can only be read back for the server, and the deployment under its context root, that
+/// issued it.
 const KEYRING_SERVICE: &str = "space.ora.desktop.cloud";
 
 /// What is kept for one server: the token and the account it belongs to, so the account can be
@@ -25,8 +26,8 @@ pub(crate) struct StoredSession {
 #[error("{0}")]
 pub(crate) struct StoreError(pub(crate) String);
 
-/// Keeps at most one session per server origin. Calls may block (Secret Service talks over D-Bus
-/// and may wait for an unlock prompt), so callers run them off the async workers.
+/// Keeps at most one session per server base address. Calls may block (Secret Service talks over
+/// D-Bus and may wait for an unlock prompt), so callers run them off the async workers.
 pub(crate) trait SecureStore: Send + Sync + 'static {
     /// Reads the session stored for `server`, if any.
     fn load(&self, server: &CloudServer) -> Result<Option<StoredSession>, StoreError>;
@@ -38,10 +39,10 @@ pub(crate) trait SecureStore: Send + Sync + 'static {
 
 /// Windows Credential Manager or the Linux Secret Service.
 ///
-/// An entry belongs to the operating-system user and one Cloud origin, nothing else: a debug build
-/// with its own `ORA_DATA_DIR` and the packaged app share it, so signing in or out of the same
-/// origin in one overwrites or deletes the other's entry. The single-instance plugin, keyed by the
-/// app identifier, keeps the two from running at once.
+/// An entry belongs to the operating-system user and one Cloud base address, nothing else: a debug
+/// build with its own `ORA_DATA_DIR` and the packaged app share it, so signing in or out of the
+/// same base address in one overwrites or deletes the other's entry. The single-instance plugin,
+/// keyed by the app identifier, keeps the two from running at once.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct KeyringStore;
 
@@ -68,7 +69,7 @@ impl SecureStore for KeyringStore {
     /// An unreadable entry is reported rather than treated as signed out, so a corrupted or
     /// foreign value is never silently overwritten by the next sign-in's assumptions.
     fn load(&self, server: &CloudServer) -> Result<Option<StoredSession>, StoreError> {
-        let Some(raw) = platform::read(KEYRING_SERVICE, server.origin())? else {
+        let Some(raw) = platform::read(KEYRING_SERVICE, server.base())? else {
             return Ok(None);
         };
         let value: EntryValue = serde_json::from_str(&raw)
@@ -90,11 +91,11 @@ impl SecureStore for KeyringStore {
             display_name: session.account.display_name.clone(),
         })
         .map_err(|error| StoreError(error.to_string()))?;
-        platform::write(KEYRING_SERVICE, server.origin(), &value)
+        platform::write(KEYRING_SERVICE, server.base(), &value)
     }
 
     /// Deletes the entry if present.
     fn delete(&self, server: &CloudServer) -> Result<(), StoreError> {
-        platform::delete(KEYRING_SERVICE, server.origin())
+        platform::delete(KEYRING_SERVICE, server.base())
     }
 }

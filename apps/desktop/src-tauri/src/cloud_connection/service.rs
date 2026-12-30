@@ -19,6 +19,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 mod background;
+mod server_check;
 mod state;
 
 use super::api::CloudApi;
@@ -139,6 +140,12 @@ where
 
     /// Saves a new server (or forgets it). The previous server's sign-in is cancelled and its
     /// token deleted here and revoked on that server; the answer says whether it confirmed.
+    ///
+    /// A new address is saved only once the server there confirms, through `GET /api/v1/server`,
+    /// that it is the Cloud server and is deployed at exactly this base address. The path is kept
+    /// as the context root, so a pasted page link would otherwise become a base address that every
+    /// later call goes wrong under; and an address on the wrong context root could be another
+    /// deployment, or another system sharing the host, which must never see a sign-in.
     pub(crate) async fn set_server(
         &self,
         input: Option<String>,
@@ -160,10 +167,13 @@ where
                 revocation: None,
             });
         }
+        if let Some(server) = &target {
+            server_check::confirm(&self.inner.ports.api, server).await?;
+        }
         self.inner
             .ports
             .setting
-            .store(target.as_ref().map(|server| server.origin().to_owned()))
+            .store(target.as_ref().map(|server| server.base().to_owned()))
             .await
             .map_err(|message| {
                 BackendError::internal("failed to save the Cloud server", StoreError(message))
@@ -192,8 +202,8 @@ where
             }
         });
         let revocation = match previous {
-            // The old entry is keyed by the old origin, so a failed delete there cannot sign the
-            // new server in; it is logged, and the old server is still asked to revoke.
+            // The old entry is keyed by the old base address, so a failed delete there cannot sign
+            // the new server in; it is logged, and the old server is still asked to revoke.
             Some((server, stored)) => Some(self.forget(server, stored).await.0),
             None => None,
         };
@@ -356,7 +366,7 @@ where
     /// Restores the saved server and token at startup, then checks the token.
     async fn restore(&self) {
         let saved = match self.inner.ports.setting.load().await {
-            Ok(SavedCloudServer::Origin(origin)) => Some(origin),
+            Ok(SavedCloudServer::Address(address)) => Some(address),
             Ok(SavedCloudServer::Cleared) => None,
             Ok(SavedCloudServer::NeverSet) => self.adopt_default_server().await,
             Err(message) => {
@@ -364,7 +374,7 @@ where
                 None
             }
         };
-        let server = saved.and_then(|origin| CloudServer::parse(&origin).ok());
+        let server = saved.and_then(|address| CloudServer::parse(&address).ok());
         let phase = match server {
             None => Phase::NotConfigured,
             Some(server) => {
@@ -402,9 +412,11 @@ where
 
     /// Saves the build-time address as the user's setting, for a Desktop that never had one, and
     /// returns it. From then on it is an ordinary saved address: a later build with another default
-    /// does not move an existing installation to another origin, where the old origin's token would
-    /// be left behind unrevoked; changing it goes through `set_server`. If it cannot be saved it is
-    /// not used, so it never becomes an address that is re-read on every start.
+    /// does not move an existing installation to another server, where the old server's token
+    /// would be left behind unrevoked; changing it goes through `set_server`. If it cannot be saved
+    /// it is not used, so it never becomes an address that is re-read on every start. It is not
+    /// checked against the server: startup never waits on the network, and the build that carries
+    /// it was made for that server.
     async fn adopt_default_server(&self) -> Option<String> {
         let default = self.inner.default_server.as_deref()?;
         let server = match CloudServer::parse(default) {
@@ -414,15 +426,15 @@ where
                 return None;
             }
         };
-        let origin = server.origin().to_owned();
-        match self.inner.ports.setting.store(Some(origin.clone())).await {
+        let address = server.base().to_owned();
+        match self.inner.ports.setting.store(Some(address.clone())).await {
             Ok(()) => {
                 ora_info!(
                     operation = "cloud_connection.restore",
                     outcome = "default_adopted",
                     "saved the build-time Cloud server"
                 );
-                Some(origin)
+                Some(address)
             }
             Err(message) => {
                 ora_warn!(operation = "cloud_connection.restore", error = %message, "failed to save the build-time Cloud server");

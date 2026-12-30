@@ -7,7 +7,7 @@ use ora_backend::SavedCloudServer;
 use ora_contracts::{CloudAccount, CloudConnection};
 use tokio::runtime::Handle;
 
-use super::super::api::{CallError, CloudApi, CodeExchange, IssuedToken};
+use super::super::api::{CallError, CloudApi, CodeExchange, IssuedToken, ServerIdentity};
 use super::super::ports::{BrowserOpener, ConnectionObserver, ServerSetting};
 use super::super::secret::SessionToken;
 use super::super::secure_store::{SecureStore, StoreError, StoredSession};
@@ -33,12 +33,12 @@ impl MemoryStore {
         }
     }
 
-    /// The token stored for an origin, as a plain string for comparisons.
-    pub(super) fn token(&self, origin: &str) -> Option<String> {
+    /// The token stored for a base address, as a plain string for comparisons.
+    pub(super) fn token(&self, address: &str) -> Option<String> {
         self.entries
             .lock()
             .expect("entries lock")
-            .get(origin)
+            .get(address)
             .map(|stored| stored.token.expose().to_owned())
     }
 }
@@ -51,7 +51,7 @@ impl SecureStore for MemoryStore {
             .entries
             .lock()
             .expect("entries lock")
-            .get(server.origin())
+            .get(server.base())
             .cloned())
     }
 
@@ -67,7 +67,7 @@ impl SecureStore for MemoryStore {
         self.entries
             .lock()
             .expect("entries lock")
-            .insert(server.origin().to_owned(), session.clone());
+            .insert(server.base().to_owned(), session.clone());
         Ok(())
     }
 
@@ -77,14 +77,16 @@ impl SecureStore for MemoryStore {
         self.entries
             .lock()
             .expect("entries lock")
-            .remove(server.origin());
+            .remove(server.base());
         Ok(())
     }
 }
 
-/// Canned Cloud answers plus a log of every call as `route origin token`.
+/// Canned Cloud answers plus a log of every call as `route base token`.
 #[derive(Clone)]
 pub(super) struct ScriptedApi {
+    /// The server check's answer; `None` answers as the Cloud server at the address asked.
+    pub(super) identity: Arc<Mutex<Option<Result<ServerIdentity, CallError>>>>,
     pub(super) exchange: Arc<Mutex<Result<String, CallError>>>,
     pub(super) me: Arc<Mutex<Result<CloudAccount, CallError>>>,
     pub(super) logout: Arc<Mutex<Result<(), CallError>>>,
@@ -100,6 +102,7 @@ impl ScriptedApi {
     /// Answers every call successfully for `account`.
     pub(super) fn new(account: CloudAccount) -> Self {
         Self {
+            identity: Arc::default(),
             exchange: Arc::new(Mutex::new(Ok("ora_dt_issued".to_owned()))),
             me: Arc::new(Mutex::new(Ok(account))),
             logout: Arc::new(Mutex::new(Ok(()))),
@@ -115,11 +118,26 @@ impl ScriptedApi {
         self.calls
             .lock()
             .expect("calls lock")
-            .push(format!("{route} {} {token}", server.origin()));
+            .push(format!("{route} {} {token}", server.base()));
     }
 }
 
 impl CloudApi for ScriptedApi {
+    /// Returns the canned identity, or the Cloud server deployed exactly where it was asked.
+    async fn identify(&self, server: &CloudServer) -> Result<ServerIdentity, CallError> {
+        self.record("identify", server, "-");
+        self.identity
+            .lock()
+            .expect("identity lock")
+            .clone()
+            .unwrap_or_else(|| {
+                Ok(ServerIdentity {
+                    product: "ora-server".to_owned(),
+                    public_url: server.base().to_owned(),
+                })
+            })
+    }
+
     /// Returns the canned token for whatever account `me` would report.
     async fn exchange(
         &self,
@@ -245,32 +263,32 @@ pub(super) fn redirect_and_state(url: &str) -> (String, String) {
     (value("redirect_uri"), value("state"))
 }
 
-/// The saved server origin; `cleared` marks an address the user cleared, as opposed to one that
+/// The saved server base address; `cleared` marks an address the user cleared, as opposed to one that
 /// was never set.
 #[derive(Clone, Default)]
 pub(super) struct MemorySetting {
-    pub(super) origin: Arc<Mutex<Option<String>>>,
+    pub(super) address: Arc<Mutex<Option<String>>>,
     pub(super) cleared: Arc<Mutex<bool>>,
     pub(super) refuse_store: Arc<Mutex<bool>>,
 }
 
 impl ServerSetting for MemorySetting {
-    /// Reads the saved origin.
+    /// Reads the saved base address.
     async fn load(&self) -> Result<SavedCloudServer, String> {
-        Ok(match self.origin.lock().expect("origin lock").clone() {
-            Some(origin) => SavedCloudServer::Origin(origin),
+        Ok(match self.address.lock().expect("address lock").clone() {
+            Some(address) => SavedCloudServer::Address(address),
             None if *self.cleared.lock().expect("cleared lock") => SavedCloudServer::Cleared,
             None => SavedCloudServer::NeverSet,
         })
     }
 
-    /// Replaces the saved origin.
-    async fn store(&self, origin: Option<String>) -> Result<(), String> {
+    /// Replaces the saved base address.
+    async fn store(&self, address: Option<String>) -> Result<(), String> {
         if *self.refuse_store.lock().expect("refuse lock") {
             return Err("settings are read-only".to_owned());
         }
-        *self.cleared.lock().expect("cleared lock") = origin.is_none();
-        *self.origin.lock().expect("origin lock") = origin;
+        *self.cleared.lock().expect("cleared lock") = address.is_none();
+        *self.address.lock().expect("address lock") = address;
         Ok(())
     }
 }

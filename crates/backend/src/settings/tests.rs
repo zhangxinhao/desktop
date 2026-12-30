@@ -928,15 +928,15 @@ fn cloud_server_round_trips_and_clears() {
             SavedCloudServer::NeverSet
         );
         settings
-            .set_cloud_server("https://cloud.example".to_owned())
+            .set_cloud_server("https://cloud.example/ora-alpha".to_owned())
             .await
             .expect("save origin");
         let (_reopened_pool, reopened) = open_settings(&path);
         assert_eq!(
             reopened.cloud_server().await.expect("read saved"),
-            SavedCloudServer::Origin("https://cloud.example".to_owned())
+            SavedCloudServer::Address("https://cloud.example/ora-alpha".to_owned())
         );
-        reopened.clear_cloud_server().await.expect("clear origin");
+        reopened.clear_cloud_server().await.expect("clear address");
         assert_eq!(
             reopened.cloud_server().await.expect("read cleared"),
             SavedCloudServer::Cleared

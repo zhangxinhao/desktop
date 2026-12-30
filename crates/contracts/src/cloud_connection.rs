@@ -58,7 +58,8 @@ pub enum CloudSession {
 pub enum CloudConnection {
     /// No server address is saved; Desktop works locally only.
     NotConfigured,
-    /// A server origin is saved, normalized as `scheme://host[:port]`.
+    /// A server base address is saved, normalized as `scheme://host[:port][/context/root]`: the
+    /// path, when present, is the context root the server is deployed under.
     Configured {
         server: String,
         session: CloudSession,
@@ -74,7 +75,9 @@ pub struct GetCloudConnectionRequest {}
 /// Replaces the saved server address; `null` forgets it.
 ///
 /// Changing or forgetting the server cancels a sign-in in progress and signs out of the previous
-/// server first. An address that is not a usable origin is rejected as an invalid request.
+/// server first. An address that is not a usable base address is rejected as an invalid request;
+/// one where `GET /api/v1/server` does not confirm the Cloud server at exactly that address fails
+/// with `cloud_server_unreachable` or `cloud_server_not_recognized` and is not saved.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = "cloud-connection.ts")]

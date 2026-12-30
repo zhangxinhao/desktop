@@ -15,12 +15,12 @@ pub(crate) trait BrowserOpener: Send + Sync + 'static {
     fn open(&self, url: &str) -> Result<(), String>;
 }
 
-/// Persists the chosen server origin (not secret) next to the other preferences.
+/// Persists the chosen server base address (not secret) next to the other preferences.
 pub(crate) trait ServerSetting: Send + Sync + 'static {
-    /// The saved origin, or whether the address was never set or cleared.
+    /// The saved base address, or whether the address was never set or cleared.
     fn load(&self) -> impl Future<Output = Result<SavedCloudServer, String>> + Send;
-    /// Saves `origin`, or forgets the saved one when `None`.
-    fn store(&self, origin: Option<String>) -> impl Future<Output = Result<(), String>> + Send;
+    /// Saves `address`, or forgets the saved one when `None`.
+    fn store(&self, address: Option<String>) -> impl Future<Output = Result<(), String>> + Send;
 }
 
 /// Learns about connection changes on behalf of the main webview.
@@ -49,9 +49,9 @@ impl ServerSetting for ora_backend::Settings {
     }
 
     /// Writes or clears the preference through the backend's settings owner.
-    async fn store(&self, origin: Option<String>) -> Result<(), String> {
-        match origin {
-            Some(origin) => self.set_cloud_server(origin).await,
+    async fn store(&self, address: Option<String>) -> Result<(), String> {
+        match address {
+            Some(address) => self.set_cloud_server(address).await,
             None => self.clear_cloud_server().await,
         }
         .map_err(|error| error.to_string())

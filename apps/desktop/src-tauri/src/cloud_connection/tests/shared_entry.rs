@@ -61,7 +61,7 @@ fn service_with_held_check(
     let store = MemoryStore::default();
     store_token(&store, "ora_dt_old", alice());
     let setting = MemorySetting::default();
-    *setting.origin.lock().expect("origin") = Some(SERVER.to_owned());
+    *setting.address.lock().expect("address") = Some(SERVER.to_owned());
     let api = ScriptedApi::new(alice());
     *api.me.lock().expect("me") = first_answer;
     *api.me_gate.lock().expect("gate") = Some(gate.clone());

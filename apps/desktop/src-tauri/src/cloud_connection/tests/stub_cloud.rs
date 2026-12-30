@@ -1,6 +1,7 @@
-//! A minimal HTTP stand-in for the Cloud server's desktop-login routes, enforcing their contract:
+//! A minimal HTTP stand-in for the Cloud server's desktop-token routes, enforcing their contract:
 //! a code is spent by its first exchange and yields a token only with the verifier of its
-//! challenge and the same redirect URI; the token works until revoked.
+//! challenge and the same redirect URI; the token works until revoked. It is deployed under a
+//! context root and answers nothing outside it, so a route that loses the root fails.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -18,9 +19,13 @@ struct Ledger {
     issued: u32,
 }
 
+/// The context root the stub is deployed under.
+const ROOT: &str = "/ora-alpha";
+
 /// The running stub; dropping it leaves the accept task to end with the test runtime.
 pub(super) struct StubCloud {
-    pub(super) origin: String,
+    /// The base address, context root included, e.g. `http://127.0.0.1:1234/ora-alpha`.
+    pub(super) base: String,
     ledger: Arc<Mutex<Ledger>>,
 }
 
@@ -30,19 +35,21 @@ impl StubCloud {
         let listener = TcpListener::bind(("127.0.0.1", 0))
             .await
             .expect("bind stub");
-        let origin = format!(
-            "http://127.0.0.1:{}",
+        let base = format!(
+            "http://127.0.0.1:{}{ROOT}",
             listener.local_addr().expect("addr").port()
         );
         let ledger = Arc::new(Mutex::new(Ledger::default()));
         let shared = Arc::clone(&ledger);
+        let public_url = base.clone();
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 let ledger = Arc::clone(&shared);
-                tokio::spawn(async move { serve(stream, ledger).await });
+                let public_url = public_url.clone();
+                tokio::spawn(async move { serve(stream, ledger, public_url).await });
             }
         });
-        Self { origin, ledger }
+        Self { base, ledger }
     }
 
     /// Plays the approval page: records a code for the challenge and returns the redirect target.
@@ -70,7 +77,7 @@ impl StubCloud {
 }
 
 /// Answers one request.
-async fn serve(mut stream: TcpStream, ledger: Arc<Mutex<Ledger>>) {
+async fn serve(mut stream: TcpStream, ledger: Arc<Mutex<Ledger>>, public_url: String) {
     let mut raw = Vec::new();
     let mut buffer = [0_u8; 4096];
     let (head, body) = loop {
@@ -105,7 +112,19 @@ async fn serve(mut stream: TcpStream, ledger: Arc<Mutex<Ledger>>) {
             .or_else(|| line.strip_prefix("Authorization: Bearer "))
             .map(str::to_owned)
     });
-    let (status, response) = route(&request_line, bearer.as_deref(), &body, &ledger);
+    let (status, response) = match request_line.split_once(' ') {
+        Some((method, rest)) => match rest.strip_prefix(ROOT) {
+            Some(path) => route(
+                &format!("{method} {path}"),
+                bearer.as_deref(),
+                &body,
+                &ledger,
+                &public_url,
+            ),
+            None => ("404 Not Found", r#"{"code":"not_found"}"#.to_owned()),
+        },
+        None => ("400 Bad Request", String::new()),
+    };
     let reply = format!(
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
         response.len()
@@ -113,17 +132,31 @@ async fn serve(mut stream: TcpStream, ledger: Arc<Mutex<Ledger>>) {
     let _ = stream.write_all(reply.as_bytes()).await;
 }
 
-/// The contract of the three routes plus the account check.
+/// The contract of the server check, the two token routes and the account check, on a request
+/// line whose context root was already removed.
 fn route(
     request_line: &str,
     bearer: Option<&str>,
     body: &[u8],
     ledger: &Mutex<Ledger>,
+    public_url: &str,
 ) -> (&'static str, String) {
     let mut ledger = ledger.lock().expect("ledger");
     let live =
         |ledger: &Ledger| bearer.is_some_and(|token| ledger.tokens.iter().any(|t| t == token));
-    if request_line.starts_with("POST /auth/desktop/token ") {
+    if request_line.starts_with("GET /api/v1/server ") {
+        return (
+            "200 OK",
+            serde_json::json!({
+                "product": "ora-server",
+                "version": "0.1.0",
+                "publicUrl": public_url,
+                "login": "dev",
+            })
+            .to_string(),
+        );
+    }
+    if request_line.starts_with("POST /api/v1/desktop/tokens ") {
         let input: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
         let field = |name: &str| input[name].as_str().unwrap_or_default().to_owned();
         let spent = ledger.codes.remove(&field("code"));
@@ -138,7 +171,7 @@ fn route(
         let token = format!("ora_dt_stub{}", ledger.issued);
         ledger.tokens.push(token.clone());
         return (
-            "200 OK",
+            "201 Created",
             serde_json::json!({"token": token, "user": {"id": "u-alice", "displayName": "Alice"}})
                 .to_string(),
         );
@@ -147,7 +180,7 @@ fn route(
         return if live(&ledger) {
             (
                 "200 OK",
-                r#"{"id":"u-alice","displayName":"Alice"}"#.to_owned(),
+                r#"{"id":"u-alice","displayName":"Alice","maintainer":false}"#.to_owned(),
             )
         } else {
             (
@@ -156,7 +189,7 @@ fn route(
             )
         };
     }
-    if request_line.starts_with("POST /auth/desktop/logout ") {
+    if request_line.starts_with("DELETE /api/v1/desktop/tokens/current ") {
         let Some(token) = bearer else {
             return (
                 "401 Unauthorized",

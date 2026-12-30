@@ -62,7 +62,7 @@ impl Phase {
             },
         };
         CloudConnection::Configured {
-            server: server.origin().to_owned(),
+            server: server.base().to_owned(),
             session,
         }
     }

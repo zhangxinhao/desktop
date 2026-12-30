@@ -2,6 +2,7 @@
 
 mod end_to_end;
 mod fakes;
+mod server_check;
 mod shared_entry;
 mod stub_cloud;
 
@@ -64,7 +65,7 @@ fn harness(
         );
     }
     let setting = MemorySetting::default();
-    *setting.origin.lock().expect("origin") = server.map(str::to_owned);
+    *setting.address.lock().expect("address") = server.map(str::to_owned);
     let api = ScriptedApi::new(alice());
     let browser = FakeBrowser::new(action);
     let observer = RecordingObserver::default();
@@ -426,7 +427,7 @@ async fn an_unusable_secure_store_turns_cloud_off() {
     let failing = MemoryStore::default();
     *failing.failure.lock().expect("failure") = Some("locked".to_owned());
     let setting = MemorySetting::default();
-    *setting.origin.lock().expect("origin") = Some(SERVER.to_owned());
+    *setting.address.lock().expect("address") = Some(SERVER.to_owned());
     let service: TestService = CloudConnectionService::start(
         Ports {
             store: failing,
@@ -486,7 +487,7 @@ async fn changing_the_server_signs_out_of_the_old_one() {
             .contains(&format!("logout {SERVER} ora_dt_old"))
     );
     assert_eq!(
-        *h.setting.origin.lock().expect("origin"),
+        *h.setting.address.lock().expect("address"),
         Some("https://other.example".to_owned())
     );
     // Nothing was signed in to the second server, so there is nothing to revoke.
@@ -594,7 +595,7 @@ async fn a_late_rejection_leaves_a_newer_sign_in_alone() {
         },
     );
     let setting = MemorySetting::default();
-    *setting.origin.lock().expect("origin") = Some(SERVER.to_owned());
+    *setting.address.lock().expect("address") = Some(SERVER.to_owned());
     let api = ScriptedApi::new(alice());
     *api.me.lock().expect("me") = Err(CallError::Rejected);
     *api.me_gate.lock().expect("gate") = Some(gate.clone());
@@ -688,13 +689,13 @@ async fn until(mut ready: impl FnMut() -> bool) {
     assert!(ready(), "condition not reached");
 }
 
-/// Whether the fake server was asked to revoke `token` on `origin`.
-fn revoked(h: &Harness, origin: &str, token: &str) -> bool {
+/// Whether the fake server was asked to revoke `token` on the server at `base`.
+fn revoked(h: &Harness, base: &str, token: &str) -> bool {
     h.api
         .calls
         .lock()
         .expect("calls")
-        .contains(&format!("logout {origin} {token}"))
+        .contains(&format!("logout {base} {token}"))
 }
 
 /// Starts an approved sign-in whose exchange is held after the server chose its token.
@@ -832,7 +833,7 @@ fn harness_with_default(
     default: Option<&str>,
 ) -> (TestService, MemorySetting) {
     let setting = MemorySetting::default();
-    *setting.origin.lock().expect("origin") = saved.map(str::to_owned);
+    *setting.address.lock().expect("address") = saved.map(str::to_owned);
     *setting.cleared.lock().expect("cleared") = cleared;
     *setting.refuse_store.lock().expect("refuse") = refuse_store;
     let service = CloudConnectionService::start(
@@ -850,19 +851,24 @@ fn harness_with_default(
     (service, setting)
 }
 
-/// A Desktop that never had an address takes the build-time one and saves it as its own setting,
-/// normalized, without signing in.
+/// A Desktop that never had an address takes the build-time one, context root included, and saves
+/// it as its own setting, normalized, without signing in.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_build_default_becomes_the_saved_address_once() {
     let (service, setting) =
-        harness_with_default(None, false, false, Some("https://Cloud.Example/chat"));
+        harness_with_default(None, false, false, Some("https://Cloud.Example/ora-alpha/"));
     assert_eq!(
-        service.connection().await,
-        configured(CloudSession::SignedOut { failure: None })
-    );
-    assert_eq!(
-        *setting.origin.lock().expect("origin"),
-        Some(SERVER.to_owned())
+        (
+            service.connection().await,
+            setting.address.lock().expect("address").clone()
+        ),
+        (
+            CloudConnection::Configured {
+                server: "https://cloud.example/ora-alpha".to_owned(),
+                session: CloudSession::SignedOut { failure: None },
+            },
+            Some("https://cloud.example/ora-alpha".to_owned())
+        )
     );
 }
 
@@ -875,7 +881,7 @@ async fn a_build_default_never_overrides_the_user() {
     assert_eq!(
         (
             service.connection().await,
-            setting.origin.lock().expect("origin").clone()
+            setting.address.lock().expect("address").clone()
         ),
         (
             configured(CloudSession::SignedOut { failure: None }),
@@ -886,7 +892,7 @@ async fn a_build_default_never_overrides_the_user() {
     assert_eq!(
         (
             service.connection().await,
-            setting.origin.lock().expect("origin").clone()
+            setting.address.lock().expect("address").clone()
         ),
         (CloudConnection::NotConfigured, None)
     );

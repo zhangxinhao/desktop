@@ -1,5 +1,5 @@
-//! Calls to the Cloud server's desktop-login routes and the account check, with one rule for what a
-//! failure means for the stored token.
+//! Calls to the Cloud server's identity check, desktop-token routes and account check, with one rule
+//! for what a failure means for the stored token.
 
 use std::future::Future;
 use std::time::Duration;
@@ -43,9 +43,24 @@ pub(crate) struct CodeExchange<'a> {
     pub(crate) redirect_uri: &'a str,
 }
 
-/// The Cloud routes the connection uses. Implementations send to `server` and nowhere else.
+/// What a server says about itself, before any token is involved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ServerIdentity {
+    /// `ora-server` for the server this build signs in to.
+    pub(crate) product: String,
+    /// The base address the server is deployed at, as its operator configured it.
+    pub(crate) public_url: String,
+}
+
+/// The Cloud routes the connection uses, all under the server's base address. Implementations send
+/// to `server` and nowhere else.
 pub(crate) trait CloudApi: Send + Sync + 'static {
-    /// `POST /auth/desktop/token`.
+    /// `GET /api/v1/server`, without a token.
+    fn identify(
+        &self,
+        server: &CloudServer,
+    ) -> impl Future<Output = Result<ServerIdentity, CallError>> + Send;
+    /// `POST /api/v1/desktop/tokens`.
     fn exchange(
         &self,
         server: &CloudServer,
@@ -57,7 +72,7 @@ pub(crate) trait CloudApi: Send + Sync + 'static {
         server: &CloudServer,
         token: &SessionToken,
     ) -> impl Future<Output = Result<CloudAccount, CallError>> + Send;
-    /// `POST /auth/desktop/logout` with the token.
+    /// `DELETE /api/v1/desktop/tokens/current` with the token.
     fn logout(
         &self,
         server: &CloudServer,
@@ -74,6 +89,13 @@ pub(crate) struct HttpCloudApi;
 struct UserBody {
     id: String,
     display_name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ServerBody {
+    product: String,
+    public_url: String,
 }
 
 #[derive(Deserialize)]
@@ -131,7 +153,18 @@ impl HttpCloudApi {
 }
 
 impl CloudApi for HttpCloudApi {
-    /// Exchanges the code; the JSON names follow the server's candidate contract.
+    /// Asks the server what it is; the other fields of the answer are not needed here.
+    async fn identify(&self, server: &CloudServer) -> Result<ServerIdentity, CallError> {
+        let client = Self::client(server)?;
+        let request = client.get(server.endpoint("/api/v1/server"));
+        let body: ServerBody = Self::body(Self::send(request).await?).await?;
+        Ok(ServerIdentity {
+            product: body.product,
+            public_url: body.public_url,
+        })
+    }
+
+    /// Exchanges the code; the server answers 201 with the new token.
     async fn exchange(
         &self,
         server: &CloudServer,
@@ -140,7 +173,7 @@ impl CloudApi for HttpCloudApi {
         let client = Self::client(server)?;
         let request =
             client
-                .post(server.endpoint("/auth/desktop/token"))
+                .post(server.endpoint("/api/v1/desktop/tokens"))
                 .json(&serde_json::json!({
                     "code": exchange.code,
                     "codeVerifier": exchange.verifier,
@@ -177,7 +210,7 @@ impl CloudApi for HttpCloudApi {
     async fn logout(&self, server: &CloudServer, token: &SessionToken) -> Result<(), CallError> {
         let client = Self::client(server)?;
         let request = client
-            .post(server.endpoint("/auth/desktop/logout"))
+            .delete(server.endpoint("/api/v1/desktop/tokens/current"))
             .bearer_auth(token.expose());
         Self::send(request).await.map(|_| ())
     }

@@ -410,6 +410,10 @@ mod tests {
                 )
                 .ok(),
                 tickets("https://example.com/ora/api/v2/desktop-updates/latest/").ok(),
+                tickets(
+                    "https://example.com/ora-alpha/api/v1/updates/latest?target={{target}}&arch={{arch}}&current={{current_version}}&install={{install_id}}"
+                )
+                .ok(),
                 tickets("https://ora.example.com/releases/latest.json").ok(),
                 tickets("https://ora.example.com/").ok(),
             ],
@@ -417,6 +421,7 @@ mod tests {
                 Some("https://ora.example.com/tickets".to_owned()),
                 Some("https://ora.example.com/api/v2/desktop-updates/tickets".to_owned()),
                 Some("https://example.com/ora/api/v2/desktop-updates/tickets".to_owned()),
+                Some("https://example.com/ora-alpha/api/v1/updates/tickets".to_owned()),
                 None,
                 None,
             ],

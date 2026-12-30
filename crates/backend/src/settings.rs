@@ -21,8 +21,8 @@ pub enum SavedCloudServer {
     NeverSet,
     /// The user cleared the address.
     Cleared,
-    /// A normalized origin.
-    Origin(String),
+    /// A normalized base address: the origin and the server's context root, if it has one.
+    Address(String),
 }
 
 /// Provides persisted preferences without exposing repositories or application runtime ownership.
@@ -248,10 +248,10 @@ impl Settings {
         .await
     }
 
-    /// Loads the Cloud server origin Desktop connects to, telling a server that was never set
+    /// Loads the Cloud server base address Desktop connects to, telling a server that was never set
     /// apart from one the user cleared.
     ///
-    /// The value is the origin already normalized by the Desktop Cloud connection; it is not a
+    /// The value is the base address already normalized by the Desktop Cloud connection; it is not a
     /// secret, so it lives with the other preferences while the token stays in the OS store.
     pub async fn cloud_server(&self) -> Result<SavedCloudServer, BackendError> {
         let store = self.store.clone();
@@ -261,25 +261,25 @@ impl Settings {
                 .map(|value| match value {
                     None => SavedCloudServer::NeverSet,
                     Some(value) if value.as_str().is_empty() => SavedCloudServer::Cleared,
-                    Some(value) => SavedCloudServer::Origin(value.as_str().to_owned()),
+                    Some(value) => SavedCloudServer::Address(value.as_str().to_owned()),
                 })
                 .map_err(user_config_repository_error)
         })
         .await
     }
 
-    /// Persists the Cloud server origin chosen in Settings.
-    pub async fn set_cloud_server(&self, origin: String) -> Result<(), BackendError> {
+    /// Persists the Cloud server base address chosen in Settings.
+    pub async fn set_cloud_server(&self, address: String) -> Result<(), BackendError> {
         let store = self.store.clone();
         spawn_repository_work(move || {
             store
-                .set_display(ConfigKey::CloudServer, origin)
+                .set_display(ConfigKey::CloudServer, address)
                 .map_err(user_config_repository_error)
         })
         .await
     }
 
-    /// Forgets the Cloud server origin, leaving Desktop unconnected. An empty value is kept rather
+    /// Forgets the Cloud server address, leaving Desktop unconnected. An empty value is kept rather
     /// than deleting the key, so a build-time default never comes back after the user cleared it.
     pub async fn clear_cloud_server(&self) -> Result<(), BackendError> {
         let store = self.store.clone();

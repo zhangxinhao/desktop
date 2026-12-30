@@ -147,6 +147,8 @@ export type ContractError =
     | { "code": "open_location_failed"; "params": OpenLocationFailedParams }
     | { "code": "desktop_update_release_replaced"; "params": EmptyErrorParams }
     | { "code": "desktop_update_no_pending_update"; "params": EmptyErrorParams }
+    | { "code": "cloud_server_unreachable"; "params": EmptyErrorParams }
+    | { "code": "cloud_server_not_recognized"; "params": EmptyErrorParams }
     | {
       "code": "diagnostic_export_destination_protected";
       "params": EmptyErrorParams;
@@ -523,6 +525,8 @@ export type PublicError =
   | { "code": "open_location_failed"; "params": OpenLocationFailedParams }
   | { "code": "desktop_update_release_replaced"; "params": EmptyErrorParams }
   | { "code": "desktop_update_no_pending_update"; "params": EmptyErrorParams }
+  | { "code": "cloud_server_unreachable"; "params": EmptyErrorParams }
+  | { "code": "cloud_server_not_recognized"; "params": EmptyErrorParams }
   | {
     "code": "diagnostic_export_destination_protected";
     "params": EmptyErrorParams;

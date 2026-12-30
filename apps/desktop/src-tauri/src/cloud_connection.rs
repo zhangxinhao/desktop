@@ -1,4 +1,8 @@
-//! Desktop's connection to one self-hosted Cloud server (v2-server).
+//! Desktop's connection to one self-hosted Cloud server (OraServer).
+//!
+//! The server may be deployed under a context root (`https://host/ora-alpha`); every route and the
+//! secure-store entry are based on that whole base address, so two deployments on one host keep
+//! separate sign-ins. This build talks to OraServer only: its token routes are not v2-server's.
 //!
 //! Signing in follows RFC 8252: the host opens the system browser on the server's approval page,
 //! receives the redirect on a loopback listener, and exchanges the one-time code with its PKCE
@@ -34,9 +38,9 @@ pub(crate) type DesktopCloudConnection = CloudConnectionService<
     WebviewObserver,
 >;
 
-/// The Cloud address an internal release build is given at compile time. Deployment addresses
-/// never appear in this public source, and public CI builds set nothing, so their artifacts carry
-/// no address; only the internal release flow sets it.
+/// The Cloud base address an internal release build is given at compile time, context root
+/// included. Deployment addresses never appear in this public source, and public CI builds set
+/// nothing, so their artifacts carry no address; only the internal release flow sets it.
 const DEFAULT_SERVER: Option<&str> = option_env!("ORA_DEFAULT_CLOUD_SERVER");
 
 /// Starts the connection for the running application; restoring happens in the background.

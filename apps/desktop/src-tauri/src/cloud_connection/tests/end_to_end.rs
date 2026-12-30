@@ -19,6 +19,8 @@ struct ApprovingBrowser {
     cloud: Arc<StubCloud>,
     runtime: Handle,
     opened: Arc<Mutex<Vec<String>>>,
+    /// What the loopback answered each redirect, as `send_redirect` reports it.
+    answers: Arc<Mutex<Vec<String>>>,
 }
 
 impl BrowserOpener for ApprovingBrowser {
@@ -33,18 +35,25 @@ impl BrowserOpener for ApprovingBrowser {
             .unwrap_or_default();
         let (redirect, state) = redirect_and_state(url);
         let query = self.cloud.approve(&redirect, &state, &challenge);
-        self.runtime
-            .spawn(async move { send_redirect(&redirect, &query).await });
+        let answers = Arc::clone(&self.answers);
+        self.runtime.spawn(async move {
+            if let Ok(answer) = send_redirect(&redirect, &query).await {
+                answers.lock().expect("answers").push(answer);
+            }
+        });
         Ok(())
     }
 }
 
-/// Sign in, survive a restart, notice revocation, sign out: all over real sockets.
+/// Sign in, survive a restart, notice revocation, sign out: all over real sockets, against a server
+/// deployed under a context root, so every route and the approval page must keep it.
 #[tokio::test(flavor = "multi_thread")]
 async fn signs_in_restarts_notices_revocation_and_signs_out() {
     let cloud = Arc::new(StubCloud::start().await);
     let store = MemoryStore::default();
     let setting = MemorySetting::default();
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let answers = Arc::new(Mutex::new(Vec::new()));
     let start = || {
         CloudConnectionService::start(
             Ports {
@@ -53,7 +62,8 @@ async fn signs_in_restarts_notices_revocation_and_signs_out() {
                 browser: ApprovingBrowser {
                     cloud: Arc::clone(&cloud),
                     runtime: Handle::current(),
-                    opened: Arc::default(),
+                    opened: Arc::clone(&opened),
+                    answers: Arc::clone(&answers),
                 },
                 setting: setting.clone(),
                 observer: RecordingObserver::default(),
@@ -64,18 +74,42 @@ async fn signs_in_restarts_notices_revocation_and_signs_out() {
         )
     };
     let signed_in = CloudConnection::Configured {
-        server: cloud.origin.clone(),
+        server: cloud.base.clone(),
         session: CloudSession::SignedIn { account: alice() },
     };
 
     let service = start();
     service
-        .set_server(Some(cloud.origin.clone()))
+        .set_server(Some(cloud.base.clone()))
         .await
         .expect("server");
     service.start_login().await.expect("start");
     super::eventually_for(&service, signed_in.clone()).await;
-    assert_eq!(store.token(&cloud.origin), Some("ora_dt_stub1".to_owned()));
+    // The approval page and the result page the browser is sent back to keep the context root.
+    let approval = opened.lock().expect("opened").clone();
+    assert_eq!(
+        approval
+            .iter()
+            .map(|url| url.starts_with(&format!("{}/desktop/authorize?", cloud.base)))
+            .collect::<Vec<_>>(),
+        vec![true]
+    );
+    let mut answered = Vec::new();
+    for _ in 0..500 {
+        answered = answers.lock().expect("answers").clone();
+        if !answered.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        answered,
+        vec![format!(
+            "HTTP/1.1 302 Found -> {}/desktop/authorize/done?result=signed-in",
+            cloud.base
+        )]
+    );
+    assert_eq!(store.token(&cloud.base), Some("ora_dt_stub1".to_owned()));
 
     // A restart restores the stored token and confirms it with the server.
     let restarted = start();
@@ -87,12 +121,12 @@ async fn signs_in_restarts_notices_revocation_and_signs_out() {
     super::eventually_for(
         &after_revocation,
         CloudConnection::Configured {
-            server: cloud.origin.clone(),
+            server: cloud.base.clone(),
             session: CloudSession::NeedsSignIn,
         },
     )
     .await;
-    assert_eq!(store.token(&cloud.origin), None);
+    assert_eq!(store.token(&cloud.base), None);
 
     // Sign in again and sign out: the server forgets the token too.
     after_revocation.start_login().await.expect("again");
@@ -103,7 +137,7 @@ async fn signs_in_restarts_notices_revocation_and_signs_out() {
         (
             response.revocation,
             cloud.live_tokens(),
-            store.token(&cloud.origin)
+            store.token(&cloud.base)
         ),
         (CloudRevocation::Confirmed, 0, None)
     );
